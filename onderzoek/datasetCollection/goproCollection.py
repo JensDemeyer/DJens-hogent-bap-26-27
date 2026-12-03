@@ -11,12 +11,7 @@ BASE_DIR = Path(__file__).resolve().parent
 RAW_DIR = BASE_DIR / "raw_brood"
 CLASSES_FILE = BASE_DIR / "classes.json"
 
-DEFAULT_CLASSES = [
-    ("Wit Brood", "Brood_wit"),
-    ("Bruin Brood", "Brood_bruin"),
-    ("Volkoren", "Brood_volkoren"),
-    ("Meergranen", "Brood_meergranen"),
-]
+DEFAULT_CLASSES = []
 
 CONDITIONS = [
     ("schoon", "Schoon (geen ruis)"),
@@ -36,9 +31,22 @@ def load_classes() -> list[tuple[str, str]]:
     if CLASSES_FILE.exists():
         data = json.loads(CLASSES_FILE.read_text(encoding="utf-8"))
         if data:
-            return [(item[0], item[1]) for item in data]
-    save_classes(DEFAULT_CLASSES)
-    return list(DEFAULT_CLASSES)
+            classes = [(item[0], item[1]) for item in data]
+        else:
+            classes = list(DEFAULT_CLASSES)
+    else:
+        classes = list(DEFAULT_CLASSES)
+
+    if RAW_DIR.exists():
+        known_slugs = {slug for _, slug in classes}
+        for folder in sorted(RAW_DIR.iterdir(), key=lambda path: path.name.lower()):
+            has_photos = any(folder.rglob("*.jpg"))
+            if folder.is_dir() and has_photos and folder.name not in known_slugs:
+                classes.append((folder.name.replace("_", " "), folder.name))
+
+    if classes:
+        save_classes(classes)
+    return classes
 
 
 def save_classes(classes: list[tuple[str, str]]) -> None:
@@ -93,6 +101,16 @@ def count_photos(folder: Path, prefix: str) -> int:
     return len(list(folder.glob(f"{prefix}_*.jpg")))
 
 
+def photo_prefix(folder: Path, slug: str, condition_slug: str) -> str:
+    expected = f"{slug}_{condition_slug}"
+    suffix = re.compile(rf"^(.+)_({re.escape(condition_slug)})_(\d+)$")
+    for path in folder.glob(f"*_{condition_slug}_*.jpg"):
+        match = suffix.match(path.stem)
+        if match:
+            return match.group(1)
+    return expected
+
+
 def draw_overlay(frame, display_name, condition_label, count, target, flash):
     h, w = frame.shape[:2]
     overlay = frame.copy()
@@ -105,7 +123,7 @@ def draw_overlay(frame, display_name, condition_label, count, target, flash):
         cv2.FONT_HERSHEY_SIMPLEX, 0.8, progress_color, 2,
     )
 
-    legend = "SPATIE=foto | A/D=klasse | N=nieuwe klasse | C=conditie | Z=undo | Q=stop"
+    legend = "SPATIE=foto | 1-9=brood | A/D=klasse | N=nieuw | C=conditie | Z=undo | Q=stop"
     cv2.rectangle(overlay, (0, h - 40), (w, h), (20, 20, 20), -1)
     cv2.putText(overlay, legend, (15, h - 13), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (200, 200, 200), 1)
 
@@ -155,6 +173,15 @@ def main():
     cv2.resizeWindow(window_name, round(args.window_height * 16 / 9), args.window_height)
 
     print("Opnametool gestart. Gebruik SPATIE om te fotograferen, N voor een nieuwe categorie.")
+    for idx, (display_name, slug) in enumerate(classes, start=1):
+        existing = sum(
+            count_photos(
+                class_folder(slug, cond_slug),
+                photo_prefix(class_folder(slug, cond_slug), slug, cond_slug),
+            )
+            for cond_slug, _ in CONDITIONS
+        )
+        print(f"  {idx}: {display_name} ({existing} bestaande foto's)")
 
     try:
         while True:
@@ -166,7 +193,7 @@ def main():
             display_name, slug = classes[class_idx]
             cond_slug, cond_label = CONDITIONS[condition_idx]
             folder = class_folder(slug, cond_slug)
-            prefix = f"{slug}_{cond_slug}"
+            prefix = photo_prefix(folder, slug, cond_slug)
             count = count_photos(folder, prefix)
             target = args.target_clean if cond_slug == "schoon" else args.target_noise
 
@@ -206,9 +233,37 @@ def main():
             elif key == ord("d"):
                 class_idx = (class_idx + 1) % len(classes)
                 condition_idx = 0
+                display_name, slug = classes[class_idx]
+                cond_slug, cond_label = CONDITIONS[0]
+                folder = class_folder(slug, cond_slug)
+                existing = count_photos(folder, photo_prefix(folder, slug, cond_slug))
+                print(f"Hervat {display_name}: {existing} bestaande foto's in {cond_label}")
             elif key == ord("a"):
                 class_idx = (class_idx - 1) % len(classes)
                 condition_idx = 0
+                display_name, slug = classes[class_idx]
+                cond_slug, cond_label = CONDITIONS[0]
+                folder = class_folder(slug, cond_slug)
+                existing = count_photos(folder, photo_prefix(folder, slug, cond_slug))
+                print(f"Hervat {display_name}: {existing} bestaande foto's in {cond_label}")
+            elif ord("1") <= key <= ord("9"):
+                selected_idx = key - ord("1")
+                if selected_idx < len(classes):
+                    class_idx = selected_idx
+                    condition_idx = 0
+                    display_name, slug = classes[class_idx]
+                    cond_slug, cond_label = CONDITIONS[0]
+                    folder = class_folder(slug, cond_slug)
+                    prefix = photo_prefix(folder, slug, cond_slug)
+                    existing = count_photos(folder, prefix)
+                    next_seq = next_seq_number(folder, prefix)
+                    print(
+                        f"Hervat {display_name}: {existing} foto's in {cond_label}; "
+                        f"volgende nummer {next_seq:03d}"
+                    )
+                    flash = (f"1-{len(classes)}: {display_name}", (255, 200, 0), FLASH_FRAMES)
+                else:
+                    print("Geen categorie beschikbaar voor die nummer.")
             elif key == ord("c"):
                 condition_idx = (condition_idx + 1) % len(CONDITIONS)
             elif key == ord("q") or key == 27:
@@ -223,7 +278,8 @@ def main():
     for display_name, slug in classes:
         counts = []
         for cond_slug, cond_label in CONDITIONS:
-            n = count_photos(class_folder(slug, cond_slug), f"{slug}_{cond_slug}")
+            folder = class_folder(slug, cond_slug)
+            n = count_photos(folder, photo_prefix(folder, slug, cond_slug))
             counts.append(f"{cond_label}={n}")
             total += n
         print(f"  {display_name:.<24} {' | '.join(counts)}")
