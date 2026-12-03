@@ -12,7 +12,8 @@ import argparse
 import csv
 import random
 import sys
-from pathlib import Path
+from pathlib import Pathgit commit --no-edit
+git push
 
 import cv2
 import numpy as np
