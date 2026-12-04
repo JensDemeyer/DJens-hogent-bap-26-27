@@ -3,6 +3,7 @@ Stap 2 (vervolg): maskers corrigeren na het handmatig nakijken.
 python corrigeer_maskers.py
 
 Leest controle_beoordeling.csv (oordeel per gemarkeerde foto) en handmatige_boxes.csv (box per foto die opnieuw moet):
+  occlusiefoto       -> de foto die per ongeluk als occlusie was opgenomen gaat naar licht_020
   verwijderen        -> foto verhuist naar ../dataset/uitgesloten/, masker en rijen in manifest/boxes verdwijnen
   opnieuw            -> SAM krijgt de handmatige box; nieuw masker, nieuwe box in boxes.csv
   goed_met_opmerking -> kleine gaten in het masker worden opgevuld
@@ -85,6 +86,24 @@ def zet_box(rij, masker, bgr, methode):
                binnen_tray="", marge="", methode=methode, status="ok")
 
 
+def hernoem_occlusiefoto(boxes, manifest_rijen):
+    """Per ongeluk als occlusie opgenomen: foto, masker, manifest en boxes gaan naar licht_020. Doet niets als dat al gebeurd is."""
+    oud = "clean/briek_meergranenbrood_800/occlusie/briek_meergranenbrood_800_occlusie_001.jpg"
+    nieuw = "clean/briek_meergranenbrood_800/licht/briek_meergranenbrood_800_licht_020.jpg"
+    for van, naar in ((DATASET_MAP / oud, DATASET_MAP / nieuw), (masker_pad(oud), masker_pad(nieuw))):
+        if van.exists() and not naar.exists():
+            naar.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(van), str(naar))
+            if not any(van.parent.iterdir()):
+                van.parent.rmdir()
+    for rij in manifest_rijen:
+        if rij["file"] == oud:
+            rij.update(file=nieuw, conditie="licht", volgnr="20")
+    if oud in boxes:
+        boxes[nieuw] = boxes.pop(oud)
+        boxes[nieuw]["file"] = nieuw
+
+
 def main():
     beoordeling = {r["file"]: r for r in lees(BEOORDELING_CSV)}
     handmatig = {r["file"]: r for r in lees(HANDMATIG_CSV)}
@@ -94,6 +113,7 @@ def main():
     reservekopie = MANIFEST_CSV.with_name("manifest_voor_correcties.csv")
     if not reservekopie.exists():
         shutil.copy(MANIFEST_CSV, reservekopie)
+    hernoem_occlusiefoto(boxes, manifest_rijen)
 
     sam = None
     verwijderd = 0
