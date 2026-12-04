@@ -32,6 +32,7 @@ _VOLGNR_RE = re.compile(r"_(\d+)$")
 # Opnamefout fixen 
 HERLABELS = [
     ("Brood_100_volkorencarre_brood", "licht", 27, "schoon"),
+    ("Brood_briek_meergranenbrood", "occlusie", 1, "licht"),  # per ongeluk als occlusie opgenomen
 ]
 
 

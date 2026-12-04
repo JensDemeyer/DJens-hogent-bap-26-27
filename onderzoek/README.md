@@ -14,7 +14,7 @@ Structuur:
 |---|------|--------|
 | 0 | Dataverzameling (GoPro, Delhaize Ledeberg) | klaar |
 | 1 | Opschonen, hernoemen en croppen | klaar |
-| 2 | Maskers en bounding boxes (brood vs. achtergrond) | open |
+| 2 | Maskers en bounding boxes (brood vs. achtergrond) | klaar (steekproefcontrole nog open) |
 | 3 | Datasetsplitsing (blokken, licht apart) | open |
 | 4 | Gesimuleerde occlusie-testset | open |
 | 5 | Baseline en achtergrondvarianten | open |
@@ -47,9 +47,19 @@ Gebruik: YOLO-labels, strakke crop en de achtergrondvarianten uit stap 5.
 
 Geplande aanpak: automatisch voorlabelen (SAM of FastSAM) en steekproefsgewijs nakijken.
 
+Scripts: `datasetCollection/maak_maskers.py` (automatisch), `datasetCollection/corrigeer_maskers.py` (correcties en opschonen) en `datasetCollection/controleer_maskers.py` (controle). Output: `dataset/masks/`, `dataset/boxes.csv` (staat wel in git) en `dataset/controle/` (overlays en overzichtsbladen).
+
 Wat gebeurd is:
 
-- TODO
+- Automatisch: de blauwe tray wordt via kleur (Lab, met HSV als terugval) weggehaald, wat overblijft binnen de tray is een grove box rond het brood. Die box gaat als prompt naar MobileSAM, dat het masker maakt. Elk masker doorloopt automatische controles (aandeel tray in het masker, ligging binnen de tray, grootte). 2338 maskers gemaakt, 84 (3,6%) automatisch gemarkeerd.
+- Nakijken: de 84 gemarkeerde overlays zijn één voor één bekeken. Resultaat per foto staat in `datasetCollection/controle_beoordeling.csv` (oordeel + opmerking): 9 goed, 7 goed met opmerking (schaduw of gaatjes), 7 te verwijderen en 61 opnieuw te doen.
+- Verwijderd (7): 4 foto's met een glitch tijdens het nemen en 3 met een hand voor de camera. Ze staan nu in `dataset/uitgesloten/` en zijn uit `manifest.csv` en `boxes.csv` gehaald (`raw_brood` is onaangeroerd). Wie `prepare_dataset.py build` opnieuw draait, krijgt ze terug en moet ze opnieuw uitsluiten.
+- Opnieuw (61): de automatische grove box viel bij deze foto's op de houten rand of een deel van het brood (vooral broden tegen de rand van de tray). Voor deze foto's heb ik de box handmatig bepaald (`handmatige_boxes.csv`) en MobileSAM er opnieuw een masker van laten maken. Alle nieuwe overlays zijn bekeken en kloppen.
+- Kleine gaatjes in maskers van de "goed met opmerking"-foto's zijn opgevuld. Schaduw die soms mee in het masker zit is bewust niet gecorrigeerd (beperkt).
+- Opschonen: SAM nam bij ongeveer twee derde van de maskers kleine kruimels of uitsteeksels naast het brood mee. Alle maskers zijn daarom automatisch opgeschoond (enkel het brood behouden, smalle uitsteeksels weg, gaatjes opgevuld).
+- Tweede controle: `controleer_maskers.py` berekent per masker enkele kenmerken (grootte t.o.v. de klasse, vorm, tray in het masker, brood buiten het masker) en sorteert de maskers van meest naar minst verdacht (`dataset/controle/verdacht.csv` met bladen `verdacht_<n>.jpg`). Bovendien staan alle foto's per klasse en conditie met maskeromtrek op `dataset/controle/overzicht/`. De 144 meest verdachte maskers zijn bekeken: 16 klopten niet (deel van het brood mist, rafelige rand, uitsteeksel) en zijn opnieuw gemaakt met een handmatige box; vanaf rang 49 waren de maskers in orde.
+- Eén foto (`briek_meergranenbrood_800_occlusie_001`) was per ongeluk als occlusie opgenomen en is herlabeld naar licht (`..._licht_020`, ook in `HERLABELS` in `prepare_dataset.py`). Er zijn dus geen echte occlusiefoto's in de dataset.
+- Eindresultaat: 2331 foto's, 2331 maskers, 2331 boxes.
 
 ## Stap 3: Datasetsplitsing
 
