@@ -5,8 +5,10 @@ Per stap noteren we wat er effectief gebeurd is (keuzes, aantallen, problemen, a
 
 Structuur:
 
-- `datasetCollection/` : opnametool, ruwe foto's (`raw_brood/`), `classes.csv` en `prepare_dataset.py`
-- `dataset/` : gegenereerde dataset (niet in git)
+- `datasetCollection/` : opnametool, ruwe foto's (`raw_brood/`), `classes.csv` en de scripts voor stap 1 en 2
+- `dataset/` : gegenereerde dataset (niet in git, behalve `boxes.csv`)
+- `notebooks/` : notebooks per stap (vanaf stap 3)
+- `splits/` : de vaste train/validatie/test-splitsing (wel in git)
 
 ## Overzicht
 
@@ -14,8 +16,8 @@ Structuur:
 |---|------|--------|
 | 0 | Dataverzameling (GoPro, Delhaize Ledeberg) | klaar |
 | 1 | Opschonen, hernoemen en croppen | klaar |
-| 2 | Maskers en bounding boxes (brood vs. achtergrond) | klaar (steekproefcontrole nog open) |
-| 3 | Datasetsplitsing (blokken, licht apart) | open |
+| 2 | Maskers en bounding boxes (brood vs. achtergrond) | klaar |
+| 3 | Datasetsplitsing (blokken, licht apart) | klaar |
 | 4 | Gesimuleerde occlusie-testset | open |
 | 5 | Baseline en achtergrondvarianten | open |
 | 6 | Training classificatiemodellen | open |
@@ -59,15 +61,23 @@ Wat gebeurd is:
 - Opschonen: SAM nam bij ongeveer twee derde van de maskers kleine kruimels of uitsteeksels naast het brood mee. Alle maskers zijn daarom automatisch opgeschoond (enkel het brood behouden, smalle uitsteeksels weg, gaatjes opgevuld).
 - Tweede controle: `controleer_maskers.py` berekent per masker enkele kenmerken (grootte t.o.v. de klasse, vorm, tray in het masker, brood buiten het masker) en sorteert de maskers van meest naar minst verdacht (`dataset/controle/verdacht.csv` met bladen `verdacht_<n>.jpg`). Bovendien staan alle foto's per klasse en conditie met maskeromtrek op `dataset/controle/overzicht/`. De 144 meest verdachte maskers zijn bekeken: 16 klopten niet (deel van het brood mist, rafelige rand, uitsteeksel) en zijn opnieuw gemaakt met een handmatige box; vanaf rang 49 waren de maskers in orde.
 - Eén foto (`briek_meergranenbrood_800_occlusie_001`) was per ongeluk als occlusie opgenomen en is herlabeld naar licht (`..._licht_020`, ook in `HERLABELS` in `prepare_dataset.py`). Er zijn dus geen echte occlusiefoto's in de dataset.
-- Eindresultaat: 2331 foto's, 2331 maskers, 2331 boxes.
+- Eindresultaat: 11 foto's verwijderd (7 na het nakijken van de gemarkeerde foto's, 4 extra met een hand of handschoen in beeld uit de tweede controle), 77 maskers handmatig opnieuw gemaakt. Daarna zijn alle foto's via de overzichtsbladen nog eens nagekeken en in orde bevonden. De dataset bevat nu 2327 foto's (1567 schoon, 760 licht), 2327 maskers en 2327 boxes.
 
 ## Stap 3: Datasetsplitsing
 
 Geplande aanpak: 70/15/15 per klasse, in aaneengesloten blokken van opeenvolgende foto's (geen exemplaar-ID beschikbaar, opeenvolgende foto's zijn bijna-duplicaten). Lichtfoto's blijven volledig buiten train en validatie. Meerdere blokrotaties voor betrouwbaarheid. Beperking: dezelfde fysieke broden in train en test, dus resultaten zijn een bovengrens.
 
+Notebook: `notebooks/03_datasetsplitsing.ipynb` (stap voor stap, met visualisatie en automatische controles). Output: `splits/splits.csv` (staat wel in git, met een kolom `rotatie_0` t.e.m. `rotatie_4`).
+
 Wat gebeurd is:
 
-- TODO
+- Parameters: 15% test, 15% validatie, 5 rotaties, geen buffer. Er is geen toeval (blokken liggen vast), dus geen seed.
+- Per klasse zijn de schone foto's in opnamevolgorde verdeeld: één aaneengesloten testblok, één aaneengesloten validatieblok direct erna (bij de laatste rotatie ervoor) en de rest train. Rotatie `r` schuift het testblok gelijkmatig door de klasse.
+- Alle 760 lichtfoto's zijn in elke rotatie `test_licht`: nooit in train of validatie.
+- Per rotatie: train 1091, validatie 238, test 238 en test_licht 760 foto's (dus 69,6/15,2/15,2% van de schone foto's). In elke rotatie komen alle 35 klassen in train, validatie en test voor.
+- De testblokken van de 5 rotaties dekken samen 76% van de schone foto's.
+- Automatische controles in de notebook (volledigheid, aaneengesloten blokken, geen lichtfoto buiten `test_licht`, aandelen, masker en box aanwezig) zijn geslaagd.
+- De klasse `carre_rustiek_bruin_800` heeft 100 schone foto's (twee samengevoegde opnamemappen) en weegt dus zwaarder mee dan de andere klassen (30 tot 51).
 
 ## Stap 4: Gesimuleerde occlusie-testset
 

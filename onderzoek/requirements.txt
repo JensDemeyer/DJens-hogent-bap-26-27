@@ -2,3 +2,5 @@ opencv-python>=4.8,<5
 pillow
 numpy
 ultralytics
+matplotlib
+ipykernel
