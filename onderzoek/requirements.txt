@@ -2,5 +2,9 @@ opencv-python>=4.8,<5
 pillow
 numpy
 ultralytics
+torch
+torchvision
 matplotlib
 ipykernel
+nbclient
+nbformat

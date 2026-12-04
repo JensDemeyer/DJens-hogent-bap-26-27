@@ -85,15 +85,26 @@ Geplande aanpak: enkel op de testset, vaste seed, 3 niveaus (ca. 10/25/40 % bede
 
 Wat gebeurd is:
 
-- TODO
+- Bewust uitgesteld: de occlusie-testset is pas nodig bij de evaluatie (stap 8), dus stap 5 en de training gaan eerst. Stap 4 wordt gemaakt voor de evaluatie, met de splitsing uit stap 3 (die ligt vast).
 
 ## Stap 5: Baseline en achtergrondvarianten
 
 Geplande aanpak: snelle baseline (MobileNet) op drie achtergrondvarianten (volledige strook, strakke crop, brood met neutrale achtergrond) plus een controle waarbij enkel de achtergrond overblijft, om te testen of het model de tray in plaats van het brood leert.
 
+Notebooks: `notebooks/05a_achtergrondvarianten.ipynb` (beelden maken) en `notebooks/05b_baseline.ipynb` (trainen en meten). Beide samen starten op de achtergrond: `powershell -ExecutionPolicy Bypass -File start_stap5.ps1` (voortgang in `uitvoer/status.txt` en `uitvoer/stap5.log`, uitgevoerde notebooks in `uitvoer/`). Resultaten: `resultaten/stap5_baseline.csv`, `stap5_baseline.png` en `stap5_confusion_matrix.png`.
+
+Ontwerpkeuzes:
+
+- Alle varianten zijn 224×224 met middengrijs (128) als opvulling; de langste zijde wordt 224 en de rest wordt aangevuld, zodat de vorm van het brood niet vervormd wordt.
+- `volledig`: de hele foto. `strak`: box plus 10% marge. `neutraal`: dezelfde uitsnede maar alles buiten het (3 px vergrote) masker grijs. `controle`: de hele foto met de box (plus 10%) grijs, dus zonder brood. De box wordt gevuld en niet het masker, anders blijft het silhouet van het brood zichtbaar. Beperking: de grootte van het grijze gat verraadt iets over het brood.
+- Baseline naar oefening 4 van hoofdstuk 14: MobileNetV2 met ImageNet-gewichten, bevroren basis, dropout 0.4, Adam (lr 0.001), batch 32, early stopping (patience 3) op validatie-accuracy. Uitgevoerd in PyTorch in plaats van Keras. Zonder augmentatie en met bevroren basis worden de kenmerken één keer berekend en wordt enkel de kop getraind (dezelfde uitkomst, veel sneller).
+- Alle varianten en alle 5 rotaties gebruiken dezelfde splitsing, seed en hyperparameters. Gemeten op `test` (schoon) en `test_licht`.
+
 Wat gebeurd is:
 
-- TODO
+- Eerste volledige run (CPU, 5 rotaties, gemiddelde accuracy op `test` / `test_licht`): volledig 96,5% / 70,4%, strak 95,5% / 85,4%, neutraal 95,3% / 88,0%, controle (zonder brood) 76,4% / 40,5%. Kans: 2,9%.
+- Lezing: de controle haalt ver boven de kans, dus de achtergrond (tray, resten op de tray, grootte van het grijze gat) bevat klasse-informatie. Foto's van dezelfde klasse zijn na elkaar opgenomen, dus ook de testblokken delen die achtergrond met train. Op `test` maakt het weinig uit welke variant je neemt, maar op `test_licht` doen `strak` en vooral `neutraal` het duidelijk beter dan `volledig`: een model dat de achtergrond meeleert generaliseert slechter naar andere belichting. Voor de verdere training liggen `strak` of `neutraal` voor de hand.
+- Nog te bevestigen op de thuislaptop (kleine afwijkingen door hardware mogelijk).
 
 ## Stap 6: Training classificatiemodellen
 
