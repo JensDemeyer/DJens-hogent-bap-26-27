@@ -110,9 +110,13 @@ Wat gebeurd is:
 
 Geplande aanpak: MobileNetV3, DenseNet-121 en VGG-16 (ImageNet-gewichten), elk met bevroren backbone, gedeeltelijke en volledige fine-tuning. Augmentatie enkel op train. Meerdere seeds/blokrotaties.
 
+Script: `train_stap6.py`. Start vanuit de repository-root met `python onderzoek/train_stap6.py` (of vanuit `onderzoek/` met `python train_stap6.py`). Het script gebruikt alleen de CPU en standaard de `neutraal`-beelden uit stap 5, alle vijf rotaties en seed 0. De ImageNet-gewichten worden bij de eerste run gedownload. Resultaten worden per run weggeschreven naar `resultaten/stap6_classificatie.csv`; epoch- en batchvoortgang staat in de terminal en `uitvoer/stap6.log`, met de actuele status in `uitvoer/stap6_status.txt`.
+
+Voor een korte test kan je bijvoorbeeld één model, niveau en rotatie draaien: `python onderzoek/train_stap6.py --models mobilenet_v3_large --levels frozen --rotations 0 --seeds 0 --max-epochs 1 --no-pretrained`. Kies meerdere seeds met `--seeds 0 1 2`, een andere variant met `--variant strak` of `--variant volledig`, of beperk de PyTorch-threads met `--threads 4`. Checkpoints worden standaard niet bewaard; voeg `--save-checkpoints` toe om de beste validatiegewichten per run onder `modellen/stap6/` op te slaan (vooral VGG-16 vraagt dan veel schijfruimte).
+
 Wat gebeurd is:
 
-- TODO
+- Het CPU-trainingsscript is aangemaakt; de volledige stap-6-run moet nog uitgevoerd worden.
 
 ## Stap 7: Training YOLO
 
