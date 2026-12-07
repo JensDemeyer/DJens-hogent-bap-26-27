@@ -60,9 +60,10 @@ class FotoDataset(Dataset):
 
 
 class Reporter:
-    def __init__(self):
+    def __init__(self, bewaar_log=False):
         UITVOER.mkdir(parents=True, exist_ok=True)
-        LOG_BESTAND.write_text("", encoding="utf-8")
+        if not bewaar_log:
+            LOG_BESTAND.write_text("", encoding="utf-8")
 
     def log(self, tekst, status=False):
         regel = f"[{time.strftime('%H:%M:%S')}] {tekst}"
@@ -91,6 +92,11 @@ def parseer_argumenten():
     parser.add_argument("--threads", type=int, default=min(8, max(1, os.cpu_count() or 1)))
     parser.add_argument("--no-pretrained", action="store_true",
                         help="Geen ImageNet-gewichten laden (voor offline test; niet voor eindresultaten).")
+    parser.add_argument("--resume", action="store_true",
+                        help="Ga verder in het bestaande resultatenbestand: afgeronde runs worden overgeslagen, "
+                             "een onvolledige run (gestopt tijdens het trainen) wordt opnieuw gedaan.")
+    parser.add_argument("--overwrite", action="store_true",
+                        help="Begin helemaal opnieuw en overschrijf het bestaande resultatenbestand.")
     parser.add_argument("--save-checkpoints", action="store_true",
                         help="Bewaar beste validatiecheckpoint per run; vereist veel schijfruimte, vooral voor VGG-16.")
     args = parser.parse_args()
@@ -98,7 +104,28 @@ def parseer_argumenten():
         parser.error("--max-epochs, --patience, --batch-size en --threads moeten minstens 1 zijn.")
     if not args.seeds:
         parser.error("Geef minstens één seed op.")
+    if args.resume and args.overwrite:
+        parser.error("Kies --resume of --overwrite, niet beide.")
+    if RESULTAAT_CSV.exists() and not (args.resume or args.overwrite):
+        parser.error(f"{RESULTAAT_CSV} bestaat al. Gebruik --resume om verder te gaan of --overwrite om opnieuw te beginnen.")
     return args
+
+
+def lees_afgeronde_runs():
+    """Geeft (rijen van volledig afgeronde runs, sleutels van die runs). Een run is af als val, test en test_licht erin staan."""
+    if not RESULTAAT_CSV.exists():
+        return [], set()
+    with RESULTAAT_CSV.open(newline="", encoding="utf-8-sig") as bestand:
+        rijen = list(csv.DictReader(bestand, delimiter=";"))
+
+    def sleutel(rij):
+        return (rij["variant"], rij["model"], rij["fine_tuning"], int(rij["rotatie"]), int(rij["seed"]))
+
+    sets_per_run = {}
+    for rij in rijen:
+        sets_per_run.setdefault(sleutel(rij), set()).add(rij["set"])
+    klaar = {k for k, sets in sets_per_run.items() if sets >= {"val", "test", "test_licht"}}
+    return [rij for rij in rijen if sleutel(rij) in klaar], klaar
 
 
 def lees_splits():
@@ -356,7 +383,7 @@ def train_een_run(args, reporter, model_naam, niveau, rotatie, seed, rijen,
 
 def main():
     args = parseer_argumenten()
-    reporter = Reporter()
+    reporter = Reporter(bewaar_log=args.resume)
     try:
         torch.set_num_threads(args.threads)
         reporter.log(f"Training op CPU ({args.threads} PyTorch-threads); variant: {args.variant}", status=True)
@@ -377,15 +404,24 @@ def main():
 
         totaal_taken = len(args.models) * len(args.levels) * len(rotaties) * len(args.seeds)
         RESULTATEN.mkdir(parents=True, exist_ok=True)
+        behouden, klaar = lees_afgeronde_runs() if args.resume else ([], set())
+        if args.resume:
+            reporter.log(f"Hervat: {len(klaar)} afgeronde runs gevonden in {RESULTAAT_CSV.name}.", status=True)
         with RESULTAAT_CSV.open("w", newline="", encoding="utf-8") as resultaat_bestand:
             schrijver = csv.DictWriter(resultaat_bestand, fieldnames=RESULTAAT_KOLOMMEN, delimiter=";")
             schrijver.writeheader()
+            schrijver.writerows(behouden)
+            resultaat_bestand.flush()
             taak_nummer = 0
             for model_naam in args.models:
                 for niveau in args.levels:
                     for rotatie in rotaties:
                         for seed in args.seeds:
                             taak_nummer += 1
+                            if (args.variant, model_naam, niveau, rotatie, seed) in klaar:
+                                reporter.log(f"taak {taak_nummer}/{totaal_taken}: {model_naam}/{niveau}, "
+                                             f"rotatie {rotatie}, seed {seed} al klaar, overgeslagen")
+                                continue
                             train_een_run(
                                 args, reporter, model_naam, niveau, rotatie, seed, rijen,
                                 rotatie_kolommen[rotatie], klasse_index, zak_per_klasse,

@@ -20,8 +20,8 @@ Structuur:
 | 3 | Datasetsplitsing (blokken, licht apart) | klaar |
 | 4 | Gesimuleerde occlusie-testset | open |
 | 5 | Baseline en achtergrondvarianten | open |
-| 6 | Training classificatiemodellen | open |
-| 7 | Training YOLO (detectie) | open |
+| 6 | Training classificatiemodellen | bezig (VGG-16 nog niet af) |
+| 7 | Training YOLO (detectie) | script klaar, run nog te doen |
 | 8 | Evaluatie (normaal, licht, occlusie) | open |
 | 9 | Proof of Concept | open |
 
@@ -114,17 +114,27 @@ Script: `train_stap6.py`. Start vanuit de repository-root met `python onderzoek/
 
 Voor een korte test kan je bijvoorbeeld één model, niveau en rotatie draaien: `python onderzoek/train_stap6.py --models mobilenet_v3_large --levels frozen --rotations 0 --seeds 0 --max-epochs 1 --no-pretrained`. Kies meerdere seeds met `--seeds 0 1 2`, een andere variant met `--variant strak` of `--variant volledig`, of beperk de PyTorch-threads met `--threads 4`. Checkpoints worden standaard niet bewaard; voeg `--save-checkpoints` toe om de beste validatiegewichten per run onder `modellen/stap6/` op te slaan (vooral VGG-16 vraagt dan veel schijfruimte).
 
+Een bestaand resultatenbestand wordt niet meer overschreven: gebruik `--resume` om verder te gaan (afgeronde runs worden overgeslagen, een onvolledige run begint opnieuw) of `--overwrite` om helemaal opnieuw te beginnen.
+
+Fine-tuningniveaus: `frozen` = alleen de nieuwe uitvoerlaag (classifier) wordt getraind, de hele rest van het ImageNet-model blijft vast (lr 1e-3); `partial` = de classifier plus de laatste blokken van het model (MobileNetV3: laatste 3 lagen, DenseNet-121: denseblock4 en norm5, VGG-16: laatste convolutielagen vanaf laag 24) worden getraind (lr 1e-4); `full` = alle lagen worden getraind (lr 1e-4). Training: batch 8, maximaal 30 epochs, early stopping (patience 5) op validatie-accuracy, augmentatie enkel op train (spiegelen, rotatie 10°, kleurvariatie, random erasing).
+
 Wat gebeurd is:
 
-- Het CPU-trainingsscript is aangemaakt; de volledige stap-6-run moet nog uitgevoerd worden.
+- Eerste run (thuislaptop, CPU, `neutraal`, seed 0, 5 rotaties): 33 van de 45 runs afgerond. MobileNetV3-Large en DenseNet-121 zijn volledig klaar (frozen, partial en full), VGG-16 frozen voor rotatie 0 t.e.m. 2. De run is onderbroken tijdens VGG-16 frozen rotatie 3 (geen foutmelding in de log, waarschijnlijk een afgesloten sessie). Checkpoints werden niet bewaard.
+- Gemiddelde accuracy over de rotaties op `test` / `test_licht`: MobileNetV3 frozen 96,3% / 84,8%, partial 96,5% / 90,2%, full 98,2% / 77,3%; DenseNet-121 frozen 95,2% / 84,6%, partial 97,1% / 87,5%, full 98,2% / 81,2%; VGG-16 frozen (3 rotaties) 79,3% / 68,9%. Ter vergelijking: de baseline van stap 5 haalde 95,3% / 88,0%.
+- Lezing: meer fine-tunen geeft de hoogste score op `test` maar een lagere op `test_licht` (het model past zich sterker aan de omstandigheden van de trainfoto's aan); `partial` is de beste afweging. VGG-16 presteert duidelijk slechter, mogelijk omdat lr 1e-3 met Adam te hoog is voor zijn grote classifier. Eén seed, dus verschillen van 1-2% liggen binnen de spreiding tussen rotaties (1-5%).
+- Verdergaan: `python train_stap6.py --models vgg16 --resume` doet enkel de resterende VGG-16-runs. De resultaten van de rest blijven behouden.
 
 ## Stap 7: Training YOLO
 
 Geplande aanpak: YOLO (Ultralytics) met de boxes uit stap 2, op dezelfde splitsing als de classificatie.
 
+Script: `train_stap7.py` (CPU, `yolo11n.pt` als startgewichten, wordt bij de eerste run gedownload). Het bouwt `dataset/yolo/` op uit `dataset/clean/`, `dataset/boxes.csv` en `splits/splits.csv`: één label per foto (klasse + box van het brood, de volledige foto als invoer), harde links in plaats van kopieën, en per rotatie een lijst per set. Per rotatie wordt getraind op `train` (max 30 epochs, patience 8, imgsz 416, batch 16, standaard Ultralytics-augmentatie), de beste epoch gekozen op `val` en gemeten op `val`, `test` en `test_licht`. Resultaten: `resultaten/stap7_yolo.csv` (mAP50, mAP50-95, precision, recall, inferentietijd, modelgrootte) plus maten op beeldniveau die vergelijkbaar zijn met stap 6: accuracy, macro-F1 en zakcategorie-accuracy op basis van de box met de hoogste zekerheid, en het aandeel foto's waarvan die box de echte box voldoende overlapt (IoU ≥ 0,5). Getrainde modellen komen in `modellen/stap7/` (niet in git). Met `--resume` worden afgeronde rotaties overgeslagen en een onderbroken training gaat verder vanaf de laatste epoch.
+
 Wat gebeurd is:
 
-- TODO
+- Script aangemaakt en getest met een korte run; de volledige run moet nog uitgevoerd worden (tijdsschatting: ongeveer 3 tot 4 minuten per epoch op de werklaptop-CPU).
+- Start samen met de rest van VGG-16 op de achtergrond: `powershell -ExecutionPolicy Bypass -File start_stap6_7.ps1` (voortgang in `uitvoer/daemon_status.txt`, `uitvoer/stap7.log` en `uitvoer/stap6.log`).
 
 ## Stap 8: Evaluatie
 
